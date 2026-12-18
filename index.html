@@ -71,6 +71,11 @@
       <div class="row">
         <label>Winners to draw: <input type="number" id="winnerCount" min="1" value="3" style="width:60px"></label>
       </div>
+      <div class="row">
+        <button class="ghost" id="exportBtn">⬇ Export</button>
+        <button class="ghost" id="importBtn">⬆ Import</button>
+        <input type="file" id="importFile" accept=".json,.txt,.csv,text/plain,application/json" hidden>
+      </div>
     </div>
     <div class="card">
       <h2>Winners</h2>
@@ -99,6 +104,7 @@
     <button class="ghost" id="rigClear">Clear</button>
     <button class="ghost" id="rigClose">Hide</button>
   </div>
+  <div class="row"><button class="ghost" id="rigExport">⬇ Export incl. rigged list</button></div>
   <div class="hint">Each spin lands on the next name in this list. When the list is empty, spins are random. Hide: Esc / Ctrl+Shift+R.</div>
 </div>
 
@@ -303,6 +309,53 @@
   $("rigSelect").onchange = e => {
     if (!e.target.value) return;
     rigQueue.push(e.target.value); store.set("rig", rigQueue); e.target.value = ""; renderRig();
+  };
+
+  // --- Export / Import ---
+  function download(filename, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = filename; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function exportData(includeRig) {
+    const data = {
+      app: "spin-the-wheel", version: 1,
+      entries: entries(), winners,
+      winnerCount: parseInt($("winnerCount").value) || 1,
+      removeWinner: $("removeWinner").checked
+    };
+    if (includeRig) { data.rigged = rigQueue; data.rigOn = $("rigOn").checked; }
+    const stamp = new Date().toISOString().slice(0, 10);
+    download(`wheel-${stamp}.json`, JSON.stringify(data, null, 2));
+  }
+  function importText(text, fileName) {
+    let data = null;
+    try { data = JSON.parse(text); } catch {}
+    if (Array.isArray(data)) data = { entries: data };
+    if (data && typeof data === "object") {
+      if (Array.isArray(data.entries)) entriesEl.value = data.entries.map(String).join("\n");
+      if (Array.isArray(data.winners)) winners = data.winners.map(String);
+      if (data.winnerCount) $("winnerCount").value = data.winnerCount;
+      if (typeof data.removeWinner === "boolean") $("removeWinner").checked = data.removeWinner;
+      if (Array.isArray(data.rigged)) rigQueue = data.rigged.map(String);
+      if (typeof data.rigOn === "boolean") $("rigOn").checked = data.rigOn;
+    } else {
+      // Plain text / CSV: one name per line, or comma / semicolon / tab separated
+      const names = text.split(/\r?\n|,|;|\t/).map(s => s.replace(/^"|"$/g, "").trim()).filter(Boolean);
+      if (!names.length) { alert(`No names found in ${fileName}.`); return; }
+      entriesEl.value = names.join("\n");
+    }
+    store.set("winners", winners); store.set("rig", rigQueue);
+    store.set("count", $("winnerCount").value); store.set("rigOn", $("rigOn").checked);
+    saveEntries(); renderWinners();
+  }
+  $("exportBtn").onclick = () => exportData(false);
+  $("rigExport").onclick = () => exportData(true);
+  $("importBtn").onclick = () => $("importFile").click();
+  $("importFile").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    importText(await f.text(), f.name); e.target.value = "";
   };
 
   draw(); renderWinners(); renderRig();
